@@ -214,7 +214,7 @@ airflow = box(
     50,
     360,
     110,
-    "Airflow + Astronomer Cosmos\nDAG web_analytics_medallion · daily",
+    "Airflow + Astronomer Cosmos\n6 DAGs chained by Datasets",
     "#eebefa",
     icons=("airflow", "cosmos"),
 )
@@ -303,7 +303,7 @@ grafana = box(
     255,
     160,
     LAYER_H,
-    "Grafana\nbusiness + ops\ndashboards",
+    "Grafana\n10 dashboards\nbiz + platform",
     "#ffc078",
     icons=("grafana",),
 )

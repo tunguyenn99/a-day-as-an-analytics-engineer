@@ -62,3 +62,26 @@ Database local sau full build khoảng 985 MB: landing JSON 627 MB, silver 136 M
 - Supabase S3 upload và completion markers trên bucket thật.
 - OpenMetadata production server, bot auth và secrets (luồng ingestion đã kiểm chứng trên server 2.0.7 local).
 - GitHub-hosted CI/CD execution và containerized full platform startup; local đã kiểm tra compose config và DAG import.
+
+## Kiểm chứng ngày 26/12/2026: 6 DAG, 10 dashboard, build lại trên dữ liệu thật
+
+Đợt này mình build lại toàn bộ dbt trên database dữ liệu thật `web_analytics_validation` (landing từ lần full extract ở trên, chưa extract lại từ SQL Server): `dbt build` PASS=213, WARN=0, ERROR=0 (30 model, 1 snapshot, 179 data test, 3 unit test) trong 26 giây.
+
+**Airflow.** Platform local (`make platform-local` với `AIRFLOW_PGDATABASE` và `GRAFANA_PGDATABASE` trỏ vào database trên) import đủ 6 DAG, không có import error. DAG ingest chạy bằng `airflow dags test` với fixture trên database `postgres` riêng, để không ghi đè landing thật. Dataset event của nó kích hoạt `web_analytics_transform` trên dữ liệu thật, và transform kích hoạt tiếp ba DAG data quality, catalog và KPI digest. Cả chuỗi chạy thành công nhiều lần. Mỗi chuỗi phát đúng 7 dataset event (1 landing, 6 mart).
+
+| Đo đạc | Kết quả |
+|---|---|
+| Task trong `web_analytics_transform` | 39 (freshness, 5 task group Cosmos, `marts_published`) |
+| Thời gian một run transform | 3–6 phút |
+| Thời gian parse `transform.py` | 12–30 giây với `LoadMode.DBT_LS`, khoảng 0,6 giây với manifest dựng sẵn |
+| Check chất lượng trên dữ liệu thật | 9/9 pass |
+| Độ phủ mô tả cột | model 183/183, snapshot 6/6, source 13/34 |
+| Dung lượng database | 986 MB (quota Supabase Free là 500 MB) |
+
+`source freshness` fail đúng như mong đợi, vì landing thật được nạp từ khoảng 7 tuần trước. Task này được thiết kế để cảnh báo mà không chặn các layer phía sau (xem README).
+
+KPI digest cho ngày trọn vẹn cuối cùng (2015-03-18): gross revenue 4.331 USD (trung bình 28 ngày 4.267 USD), 70 đơn, 1.015 session, conversion 7,00%. Không chỉ số nào vượt ngưỡng |z| > 3. Ngày 2015-03-19 bị loại vì dataset kết thúc giữa ngày đó (151 session so với khoảng 1.000 bình thường).
+
+**Grafana.** Mọi query SQL của 10 dashboard được chạy qua `/api/ds/query` của Grafana, với biến được thay bằng toàn bộ giá trị, và đều trả về dữ liệu. Các biểu thức Prometheus của dashboard Airflow Operations đều có series.
+
+**Python.** 29 unit test pass (2 test DB bị skip khi không bật `RUN_DB_TESTS`); black và `scripts.build_dashboards --check` pass.

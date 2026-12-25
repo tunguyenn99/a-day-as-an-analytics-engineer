@@ -1,145 +1,287 @@
-# Web Analytics Engineering — Xóm Ecom Tracker
+# Xóm Ecom Tracker: a day as an Analytics Engineer
 
 [Tiếng Việt](README.md) | **English**
 
-Pipeline: SQL Server → Supabase PostgreSQL/Storage → dbt medallion → domain models → data marts. The real source is the [Xóm Dataset web_analytics](https://dataset.xomdata.com/datasets/schema/web_analytics) schema: sessions, pageviews, orders, order items, refunds and products. Source credentials live only in a local, git-ignored `.env`.
+I built this project to answer a fairly concrete question: if someone hands you a raw web analytics source and asks you to "build the team a metrics system they can actually use", what does an Analytics Engineer do from morning to evening?
 
-![Project architecture](docs/images/architecture.png)
-*Overall architecture. Editable Excalidraw source: [architecture.excalidraw](docs/images/architecture.excalidraw) (open it at [excalidraw.com](https://excalidraw.com)); regenerate with `python scripts/build_architecture_diagram.py`.*
+The data is the [Xóm Dataset web_analytics schema](https://dataset.xomdata.com/datasets/schema/web_analytics): about 1.7 million rows of sessions, pageviews, orders, refunds and products from an online teddy bear shop, 2012 to 2015. The source lives in SQL Server. I pull it into PostgreSQL (Supabase), model it with dbt in a medallion layout, orchestrate it with Airflow, monitor it with Grafana/Prometheus/Loki and register the metadata in OpenMetadata. Everything runs through CI/CD on GitHub Actions.
 
-## Layers and modeling
+![Architecture](docs/images/architecture.png)
 
-| Layer | Contents | Grain / role |
-|---|---|---|
-| Landing | `landing_web_analytics`, 6 tables + ingestion_runs | Current full extraction; all 6 tables are published in a single PostgreSQL transaction |
-| Bronze | 6 `brz_*` views | Source ID + JSON payload + hash + extraction metadata |
-| Silver | 6 `slv_*` tables | Typed source records, PK/FK tests, empty strings normalized; source datetimes kept as-is because the timezone is not documented |
-| Gold | 12 domain models | Conformed dimensions and atomic facts; no dashboard KPIs inside facts |
-| Platinum | 6 data marts | Grain and metrics tailored to each analytical need |
+*Editable in Excalidraw: [architecture.excalidraw](docs/images/architecture.excalidraw). Regenerate with `python scripts/build_architecture_diagram.py`.*
 
-Every SQL model has a YAML file with the same name: description, columns, tests and domain metadata. See [domain design and metric contracts](docs/domain-modeling.md).
+## Try it locally
 
-![dbt Architecture Overview](docs/images/dbt-overview.png)
-*Figure 1: Overview of the medallion structure and domain facts/marts in dbt docs.*
-
-![dbt End-to-End Lineage](docs/images/dbt-lineage.png)
-*Figure 2: Full lineage graph from Landing through Bronze, Silver and Gold to the Platinum marts and custom data tests.*
-
-**Gold domains:**
-
-- Acquisition: `dim_channel`, `fct_sessions`.
-- Engagement: `dim_page`, `fct_pageviews`.
-- Commerce: `fct_orders`, `fct_order_items`.
-- Finance: `fct_refunds`.
-- Customer: `dim_customer`.
-- Product: `dim_product`, `dim_product_history`.
-- Shared: `dim_date`, `dim_device`.
-
-**Platinum marts:** `mart_marketing_daily`, `mart_funnel_daily`, `mart_landing_page_daily`, `mart_finance_daily`, `mart_product_daily`, `mart_customer_cohorts`.
-
-## Offline demo
-
-Requires Docker Compose, Python 3.11 and uv. The synthetic fixture contains multiple orders per session, multiple refunds per item and out-of-order funnels to catch fanout and metric bugs.
+You need Docker Compose, Python 3.11 and [uv](https://docs.astral.sh/uv/). You don't need a SQL Server or Supabase account: the demo uses a small synthetic fixture and a local PostgreSQL.
 
 ```bash
-make install
-make demo
-make validate
+make install    # create .venv and install dependencies
+make demo       # start local Postgres, load the fixture, run dbt build
+make validate   # black, sqlfluff, unit tests, dbt parse
 ```
 
-The demo uses a local PostgreSQL (`localhost:5432`, postgres/local-only) and skips S3 via an explicit CLI flag. No SQL Server/Supabase credentials are needed. Do not source the Supabase `.env` when running the demo. Bootstrap `.env` from `.env.example` if it does not exist yet; an existing local `.env` with filled-in credentials must be left untouched.
+The fixture is deliberately awkward: a session with several orders, an item refunded more than once, a funnel walked out of order. Those are exactly the places where metrics get double-counted or under-counted.
 
-## Loading real data
+To run Airflow, Grafana and Prometheus as well:
 
-`.env` holds two separate groups of variables:
+```bash
+make platform-local
+```
 
-- `MSSQL_*`: the Xómdata source, database `xomdata_dataset`, schema `web_analytics`; the account is used for SELECT only.
-- `PG*`: the Supabase warehouse, project `hdbmxpzqzpagrbfqrcdn`; `S3_*` and `AWS_*`: Supabase Storage S3 access credentials, the actual region and the private bucket `analytics`.
+Then open Airflow at http://localhost:8080 (the admin password is printed in the container log), Grafana at http://localhost:3000 (admin / `local-only-change-me`) and Prometheus at http://localhost:9090.
 
-Do not source `.env` from the shell if passwords contain special characters; use the dotenv loader below to pass values verbatim:
+## The layers
+
+| Layer | Contents | Why it is separate |
+|---|---|---|
+| Landing | 6 source tables + `ingestion_runs` | An as-is copy of the latest extraction. All six tables publish in **one** transaction, so you never see half old, half new data. |
+| Bronze | 6 `brz_*` views | JSON payload, hash and extraction metadata. No interpretation yet. |
+| Silver | 6 `slv_*` tables | Types cast, primary/foreign keys tested, empty strings normalised. Source datetimes stay as they are because the source never published a timezone. |
+| Gold | 12 models by domain | Shared dimensions and atomic facts. Dashboard KPIs don't go into facts. |
+| Platinum | 6 data marts | Each mart has an explicit grain for one business question and a model contract. Grafana reads straight from here. |
+
+Gold is split by domain: Acquisition (`dim_channel`, `fct_sessions`), Engagement (`dim_page`, `fct_pageviews`), Commerce (`fct_orders`, `fct_order_items`), Finance (`fct_refunds`), Customer (`dim_customer`), Product (`dim_product`, `dim_product_history`) and Shared (`dim_date`, `dim_device`). The Platinum marts are `mart_marketing_daily`, `mart_funnel_daily`, `mart_landing_page_daily`, `mart_finance_daily`, `mart_product_daily` and `mart_customer_cohorts`. The reasoning behind each grain and metric is in [docs/domain-modeling.md](docs/domain-modeling.md).
+
+![dbt docs overview](docs/images/dbt-overview.png)
+
+![dbt lineage from landing to platinum](docs/images/dbt-lineage.png)
+
+The source has no `updated_at`, so product name history is kept with a dbt `check` snapshot (SCD2). `dim_product` holds the current version, and `dim_product_history` holds the versions we have observed. Facts join on the stable `product_id`. I don't pretend that what we observe today applies to a 2012 order.
+
+## Airflow: six DAGs chained by Datasets
+
+At first there was a single DAG: extract, then run all of dbt. It worked, but it had three problems. Re-running the quality checks meant re-running the whole pipeline. A broken dashboard didn't tell you which step failed. And everything that happens "once the numbers exist" (checks, reporting, catalog sync) was lumped into the same block.
+
+The pipeline is now six DAGs. They signal each other through [Airflow Datasets](https://airflow.apache.org/docs/apache-airflow/2.10.5/authoring-and-scheduling/datasets.html) instead of relying on fixed start times:
+
+```mermaid
+flowchart LR
+    ingest["web_analytics_ingest<br/>daily 01:00"]
+    transform["web_analytics_transform<br/>dbt layer by layer"]
+    dq["web_analytics_data_quality"]
+    cat["web_analytics_catalog"]
+    kpi["web_analytics_kpi_digest"]
+    maint["warehouse_maintenance<br/>Sunday 03:00"]
+    ingest -- "landing.ingestion_runs" --> transform
+    transform -- "6 Platinum marts" --> dq
+    transform -- "6 Platinum marts" --> cat
+    transform -- "6 Platinum marts" --> kpi
+```
+
+| DAG | What it does | Notes |
+|---|---|---|
+| `web_analytics_ingest` | Checks the source connection, runs the full extraction, then reconciles landing row counts with `ingestion_runs` | Only emits its dataset once the reconciliation passes |
+| `web_analytics_transform` | `dbt source freshness`, then bronze → silver → snapshot → gold → platinum, each layer a Cosmos task group | 39 tasks; one task per model, so a failure points at the model |
+| `web_analytics_data_quality` | 9 cross-model checks between marts, facts and landing, written to `ops.data_quality_results` | One task per check; the final gate fails if a blocking check failed |
+| `web_analytics_catalog` | `dbt docs generate`, measures documentation coverage, syncs OpenMetadata when configured | The OpenMetadata step skips itself without host/token |
+| `web_analytics_kpi_digest` | Compares the last complete day's KPIs with the 28 days before, flags \|z\| > 3, posts a summary to a webhook | Unusual days are flagged, not failed |
+| `warehouse_maintenance` | `VACUUM ANALYZE`, table size history, prunes `ops` rows older than 180 days | Runs outside the ingest window |
+
+![Airflow DAG list](docs/images/airflow-dags.png)
+
+![web_analytics_transform graph](docs/images/airflow-transform.png)
+
+![web_analytics_data_quality graph](docs/images/airflow-data-quality.png)
+
+Three decisions here are worth explaining:
+
+- **Freshness alerts, but doesn't block the build.** On the real data (loaded weeks ago), `source freshness` reported `ERROR STALE` and blocked all 38 tasks after it. On the normal path, transform only starts right after ingest publishes, so freshness always passes. It only fails when someone triggers a rebuild by hand on old data, and in that case I want an alert, not a blocked rebuild. The task still fails and still alerts, but the layers after it keep running.
+- **Cosmos reads a prebuilt manifest instead of calling `dbt ls`.** With five task groups, parsing `transform.py` took 12 to 30 seconds on every pass, close to the 30-second `dagbag_import_timeout`. The Dockerfile now runs `dbt parse` at build time, and parsing takes about 0.6 seconds.
+- **Each mart is its own dataset.** The three downstream DAGs wait until all six marts have been updated. I also turned off Cosmos's per-model datasets: they added about 30 datasets that nothing schedules on and made the Datasets view unreadable.
+
+The DAG logic lives in the [pipeline/](pipeline/) package. It doesn't import Airflow, so it is unit-tested and can run by hand:
+
+```bash
+python -m pipeline quality      # run the 9 checks, write ops.data_quality_results
+python -m pipeline kpi          # print the KPI digest
+python -m pipeline coverage     # documentation coverage from dbt/target
+python -m pipeline maintenance  # vacuum + record sizes + prune ops
+```
+
+CI runs `python -m pipeline quality` after `dbt build` too, so a change that makes a mart disagree with its facts is caught in the pull request.
+
+When a task fails, `on_failure_callback` ([dags/callbacks.py](dags/callbacks.py)) always logs it. If `ALERT_WEBHOOK_URL` is set, it also posts a Slack-style message (Mattermost and Google Chat accept it too). The KPI digest goes to `DIGEST_WEBHOOK_URL`.
+
+## Grafana: ten dashboards
+
+The dashboards are generated by [scripts/build_dashboards.py](scripts/build_dashboards.py) rather than edited by hand. Grafana JSON runs to thousands of lines, and a few hand edits are enough for styles and queries to drift apart. CI runs `python -m scripts.build_dashboards --check` to make sure the JSON in the repo matches the generator.
+
+| Folder | Dashboard | Question it answers |
+|---|---|---|
+| Business | Executive Overview | Revenue, orders, sessions, conversion, AOV, refund rate; monthly scorecard |
+| Business | Marketing & Acquisition | Which channels bring traffic, which ones convert, desktop vs mobile, brand vs nonbrand |
+| Business | Engagement & Funnel | Where checkout loses people, which landing pages bounce |
+| Business | Product Performance | Revenue, margin, refund rate and cross-sell per product |
+| Business | Customer & Cohorts | Retention by first-order cohort, cumulative LTV, new vs returning visitors |
+| Business | Finance & P&L | Revenue, COGS, refunds, margin; a ±3σ band on daily net revenue |
+| Platform | Pipeline Runs | DAG run history, durations, slowest tasks, recent failures (from the Airflow metadata DB) |
+| Platform | Data Quality & Catalog | Latest check results, documentation coverage, landing load history, KPI digest |
+| Platform | Warehouse Capacity | Size against the Supabase Free 500 MB quota, largest tables, dead tuples |
+| Platform | Airflow Operations | Scheduler heartbeat, task failures, executor slots, DAG parse time, error logs from Loki |
+
+The Business dashboards have variables for grain (day/week/month/quarter), and for channel, device or product where relevant. The default time range is 2012-03-19 to 2015-03-20, which matches the dataset.
+
+![Executive Overview](docs/images/grafana-executive.png)
+
+![Marketing & Acquisition](docs/images/grafana-marketing.png)
+
+<details>
+<summary>The other Business dashboards</summary>
+
+![Engagement & Funnel](docs/images/grafana-engagement.png)
+
+![Product Performance](docs/images/grafana-product.png)
+
+![Customer & Cohorts](docs/images/grafana-customer.png)
+
+![Finance & P&L](docs/images/grafana-finance.png)
+
+</details>
+
+![Data Quality & Catalog](docs/images/grafana-data-quality.png)
+
+<details>
+<summary>The other Platform dashboards and Prometheus</summary>
+
+![Pipeline Runs](docs/images/grafana-pipelines.png)
+
+![Warehouse Capacity](docs/images/grafana-capacity.png)
+
+![Airflow Operations](docs/images/grafana-operations.png)
+
+![Prometheus targets](docs/images/prometheus-targets.png)
+
+![Prometheus alerts](docs/images/prometheus-alerts.png)
+
+</details>
+
+The real numbers have a few interesting things in them. The repeat purchase rate is only about 1.9%, and repeat orders stop entirely four months after the first order, so the retention table ends at M4. Mobile converts at about 3.1%, against 8.5% on desktop. Birthday Sugar Panda has the highest refund rate (6.0% of units), while Mr. Fuzzy, the first product, had one month where refunds jumped to about 14% in mid-2014.
+
+All screenshots come from the local platform running on the real data. Re-capture them with `cd tools/docs && npm install && npm run screenshots`; the environment variables are listed at the top of [capture.cjs](tools/docs/capture.cjs).
+
+Prometheus loads the rules in [observability/alerts.yml](observability/alerts.yml): exporter down, scheduler not heartbeating, DAG import errors, task failures, `web_analytics_transform` with no success in 26 hours, and a failed data quality run. Add Alertmanager to route alerts to chat or email.
+
+## Data quality: dbt tests are not enough
+
+dbt tests check each model on its own: not null, unique, key relationships, a funnel that never runs backwards, conversion within [0, 1], no overlapping SCD2 ranges. On top of that there are 3 unit tests for metric logic, source freshness (warn after 36 hours, error after 72), and model contracts on the 6 Platinum marts because Grafana reads them directly.
+
+But many of the nastiest bugs sit *between* models: the mart adds up to one number, the facts add up to another. The data quality DAG checks exactly those places:
+
+| Check | Blocks the DAG? |
+|---|---|
+| Gross revenue in `mart_finance_daily` equals the sum over `fct_orders` | Yes |
+| Refunds in `mart_finance_daily` equal the sum over `fct_refunds` | Yes |
+| Net revenue by product adds up to net revenue by day | Yes |
+| Sessions in `mart_marketing_daily` equal the rows in `fct_sessions` | Yes |
+| No funnel row where a later step has more sessions than an earlier one | Yes |
+| Conversion rate within [0, 1] | Yes |
+| `mart_finance_daily` covers the latest order or refund day | Yes |
+| Landing row counts match the last extraction in `ingestion_runs` | Yes |
+| No source table lost more than 1% of its rows since the previous extraction | No, warning only |
+
+All nine pass on the real data. For example, USD 1,938,509.75 of gross revenue matches between mart and facts, and 472,871 sessions match between the marketing mart and `fct_sessions`.
+
+The catalog DAG also surfaced a real gap: 100% of model and snapshot columns are documented, but only 13 of 34 source columns are (38%). The landing columns are documented as Postgres comments and not yet in `sources.yml`. The Data Quality dashboard shows this number so it doesn't get forgotten.
+
+## OpenMetadata
+
+CD pushes metadata to OpenMetadata in three steps ([scripts/metadata_ingest.py](scripts/metadata_ingest.py)):
+
+1. **Bootstrap** ([scripts/openmetadata_bootstrap.py](scripts/openmetadata_bootstrap.py)): creates or updates the `analytics-engineering` team, 9 domains, the `WebAnalytics` glossary, the `Sensitivity` classification and the 6 Grafana dashboards. It is idempotent, so it can run any number of times.
+2. **PostgreSQL metadata**: registers the landing and dbt schemas, with tables, views, DDL and comments. It always runs in full so new tables exist in the catalog before dbt is ingested.
+3. **dbt**: table and column descriptions, owners, domains, tiers, glossary terms, the `Sensitivity.Confidential` tag on `user_id`, lineage all the way to the dashboards (through dbt exposures), raw and compiled SQL, and test results.
+
+All declarations live in dbt: `meta.owner` and `meta.openmetadata.{domain, tier}` on models, `meta.openmetadata.{glossary, tags}` on columns. [test_metadata_ingest.py](tests/test_metadata_ingest.py) checks that every referenced name is created by the bootstrap. Each Business dashboard has an exposure in [dbt/models/exposures.yml](dbt/models/exposures.yml), so lineage reaches the dashboard that uses each mart.
+
+I ran it end to end against a local OpenMetadata 2.0.7: 100% success, 0 warnings, 0 errors. Details are in [docs/validation.md](docs/validation.md#openmetadata-ingestion). Server setup and permissions are in [docs/governance.md](docs/governance.md).
+
+![mart_finance_daily in OpenMetadata](docs/images/openmetadata-table.png)
+
+![Lineage of mart_finance_daily](docs/images/openmetadata-lineage.png)
+
+<details>
+<summary>Glossary and domains</summary>
+
+![WebAnalytics glossary](docs/images/openmetadata-glossary.png)
+
+![Domains](docs/images/openmetadata-domains.png)
+
+</details>
+
+For the lineage view to show everything from landing to the dashboard, set the upstream depth to 4 or more in OpenMetadata's Settings → Lineage (the default is 2).
+
+## CI/CD
+
+**CI** runs on every pull request and every push to `main`. It starts a clean PostgreSQL and runs black, a check that the dashboards match the generator, sqlfluff, unit tests, a fixture load, `dbt parse/compile/build`, `source freshness`, `docs generate`, the 9 quality checks and the documentation coverage. A separate job validates the OpenMetadata ingestion config with the same SDK version that CD installs. CI never touches the real source.
+
+**Automatic CD** runs after CI succeeds on `main` and checks out the exact commit CI tested. It downloads the production manifest as state, runs `dbt build --select state:modified+ --defer`, regenerates the full manifest and catalog, uploads versioned artifacts to S3, ingests metadata for the changed models, and only then updates `production/latest.json`.
+
+**Manual CD** (Actions → CD → Run workflow) rebuilds everything and runs a full metadata ingestion. The first deployment must run this way to create a baseline; without one, the slim run fails because there is no state to compare against.
+
+A few things to keep in mind when running it:
+
+- Slim CD only catches *code* changes. New data still comes from the daily DAG.
+- Don't let CD and the DAG write to the warehouse at the same time. A PostgreSQL transaction doesn't cover the whole dbt graph, so a CD that fails halfway may already have changed some tables even though the manifest wasn't promoted.
+- A full build doesn't reset SCD2 history and doesn't drop old tables. Clean-ups go through a reviewed migration.
+
+The GitHub `production` environment needs the secrets `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `S3_ENDPOINT_URL`, `S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `OPENMETADATA_HOST`, `OPENMETADATA_JWT`. It also needs the variables `OPENMETADATA_VERSION` (must match the server exactly), `OPENMETADATA_SERVICE` (defaults to `supabase`) and `AWS_DEFAULT_REGION` (must match the Storage settings). The optional secrets `OPENMETADATA_PGUSER` and `OPENMETADATA_PGPASSWORD` give the catalog a read-only user. SQL Server credentials are only used by the Airflow runtime; CD doesn't need them.
+
+## Loading the real data
+
+The git-ignored `.env` holds two groups of variables. `MSSQL_*` is the Xóm Data source, with a SELECT-only account. `PG*`, `S3_*` and `AWS_*` are the Supabase warehouse and Storage. A template with empty credentials is in [.env.supabase.example](.env.supabase.example).
+
+Don't `source .env` in a shell if a password contains special characters. Use the bundled loader instead: it reads each `KEY=value` line, never runs a shell and never prints secrets.
 
 ```bash
 .venv/bin/python -m scripts.with_env .venv/bin/python -m ingestion.web_analytics
 .venv/bin/python -m scripts.with_env .venv/bin/dbt build --project-dir dbt --profiles-dir dbt --target prod
 ```
 
-`with_env` reads each `KEY=value` line, never invokes a shell and never prints secrets. The sample file [.env.supabase.example](.env.supabase.example) leaves credentials blank. Fill in the target database password and S3 keys before a real load.
+The source has no `updated_at` or CDC, so every run is a full extraction with keyset pagination, in batches of at most 10,000 rows. `Decimal` values are kept as strings so no precision is lost. Once all six tables are in, a single transaction publishes landing and writes `ingestion_runs`. If anything fails, all of landing rolls back. An advisory lock stops two ingestions from overlapping. Raw gzip JSONL goes to S3 under the extraction ID, and `complete.json` is written only after the database commit.
 
-The tested Supabase direct endpoint only resolves to IPv6 in this environment and reports network unreachable. Take the exact host/user/port from **Supabase → Connect → Session pooler** and update `PGHOST`, `PGUSER`, `PGPORT` and `AIRFLOW_PGHOST`. Do not guess the pooler hostname. [Supabase connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres)
+There are two limits I haven't solved. First, S3 and Postgres don't share a transaction: if writing the marker fails after the commit, the run has to be retried. Second, the source is read at READ COMMITTED, one query at a time. The row count check catches some changes, but it doesn't guarantee a point-in-time snapshot while the source is being written.
 
-The source has no updated_at/CDC, so the pipeline does a full extract with keyset pagination, at most 10,000 rows per batch; `Decimal` values are serialized as strings to preserve precision. Once all 6 tables are extracted, a transaction publishes landing and writes ingestion_runs; any failure rolls back the whole landing. An advisory lock prevents two concurrent ingestion writers. S3 stores gzip JSONL per extraction ID, with a complete marker written after the DB commit. There is no distributed transaction between S3 and Postgres: a marker failure after commit needs a retry, and raw batches without a complete marker are not a published snapshot. The source is currently read with READ COMMITTED per query; the row-count guard catches some changes but does not guarantee point-in-time consistency if the source is being updated.
+A note on Supabase: in my environment the direct endpoint only returned IPv6 and failed with "network unreachable". Take the host/user/port from **Supabase → Connect → Session pooler**, then update `PGHOST`, `PGUSER`, `PGPORT` and `AIRFLOW_PGHOST`.
 
-To validate the real source against a local PostgreSQL, point `PG*` at local and run the same CLI with `--no-archive`. This is an explicit verification mode that does not store raw data in S3.
+## Validation results and limits
 
-## Airflow and observability
+- **Full extraction of the real data:** 1,735,068 rows from SQL Server into a local PostgreSQL.
+- **Rebuild on the real data (26 Dec 2026):** `dbt build` PASS 213/213 (30 models, 1 snapshot, 179 data tests, 3 unit tests) in 26 seconds.
+- **Airflow on the same data:** the ingest → transform → quality/catalog/KPI chain ran successfully. Transform takes 3 to 6 minutes, because Cosmos runs every model as its own task.
+- **Python:** 29 unit tests pass.
+- **Dashboards:** every SQL query of the 10 dashboards was run through the Grafana API, and every one returned data.
 
-```bash
-make platform
+The limits I know about:
+
+- **Storage:** the database measures about 986 MB, nearly twice the [Supabase Free 500 MB quota](https://supabase.com/docs/guides/platform/billing-on-supabase). Don't load the full dataset with the current materializations into the Free plan until storage is dealt with. The Warehouse Capacity dashboard shows this number.
+- **Ingest in Airflow:** in the latest validation, the ingest DAG ran against the fixture in a separate database. I didn't re-extract the 1.7 million rows from SQL Server, so the real landing is still the earlier load. That's why the dashboard shows the last landing load as about 7 weeks old.
+- **Environment scope:** the Airflow standalone and Docker Compose setup here is a development environment. Real Supabase and OpenMetadata deployments only count as done once credentials are in place and an end-to-end run has passed on them.
+- **Dependencies:** versions are pinned so builds are reproducible. Review security updates before using this in production.
+
+Details of each validation round are in [docs/validation.md](docs/validation.md).
+
+![Validation report](docs/images/validation-report.png)
+
+## Repository layout
+
+```
+ingestion/        SQL Server → landing extraction (one transaction)
+dbt/              bronze → platinum models, snapshot, tests, exposures
+pipeline/         DAG logic: quality, KPI, coverage, maintenance (no Airflow dependency)
+dags/             the six Airflow DAGs + failure callback
+observability/    Prometheus, Loki/Alloy, Grafana provisioning and dashboard JSON
+scripts/          deploy, OpenMetadata, dashboard and diagram generators
+tests/            unit tests
+tools/docs/       Playwright script that takes the README screenshots
 ```
 
-DAG `web_analytics_medallion`: full ingestion → Cosmos dbt graph (models, snapshot, tests), daily, no catchup. dbt lives in its own venv; both render time and execution use the same executable. Docker reads `.env`; `AIRFLOW_PGHOST` defaults to `warehouse` for the local demo and must be changed when using Supabase. Grafana's local `PGHOST` must be `warehouse` inside the container, while the CLI host uses `localhost`.
+## Author
 
-Airflow http://localhost:8080 (standalone generates credentials in the logs), Grafana http://localhost:3000, Prometheus http://localhost:9090. The Web Analytics dashboard covers finance, conversion, funnel, exporter health and logs; the default date range 2012–2015 matches the historical dataset. Dashboard SQL uses the `analytics_platinum` schema; adjust it if you change DBT_SCHEMA. In real operation, the Grafana business datasource should use a read-only DB user.
+Built by [tunguyenn99](https://github.com/tunguyenn99).
 
-Prometheus collects metrics via StatsD; Alloy ships Airflow log files to Loki. dbt docs/lineage: run `dbt docs generate` and `dbt docs serve` with `.venv/bin/dbt`, plus `--project-dir dbt --profiles-dir dbt`. Airflow standalone and Docker Compose are development environments; the OpenMetadata server is deployed separately.
+- LinkedIn: [linkedin.com/in/tunguyenn99](https://www.linkedin.com/in/tunguyenn99/)
+- Xóm Data community: [facebook.com/groups/xomdata](https://www.facebook.com/groups/xomdata). The dataset in this project comes from there as well.
 
-**Alerting.** Every failed task calls `on_failure_callback` ([dags/callbacks.py](dags/callbacks.py)): it always logs, and when `ALERT_WEBHOOK_URL` is set it posts a Slack/Mattermost/Google Chat-compatible `{"text": ...}` JSON. The DAG has a 3-hour `dagrun_timeout`. Prometheus loads [observability/alerts.yml](observability/alerts.yml): exporter down, scheduler not heartbeating, DAG import errors, task failures, and `web_analytics_medallion` not succeeding for 26 hours. Alerts show in Prometheus `/alerts` and in Grafana Alerting; add Alertmanager to route them to chat or e-mail.
+If something looks wrong or you want to discuss a design decision, open an issue or reach out on LinkedIn.
 
-### Platform & observability evidence
-
-![Airflow Medallion DAG](docs/images/airflow-dag.png)
-*Figure 3: The `web_analytics_medallion` pipeline in the Airflow UI (full ingestion + Cosmos dbt task groups).*
-
-![Grafana Web Analytics Dashboard](docs/images/grafana-dashboard.png)
-*Figure 4: Grafana business analytics dashboard (net/gross revenue, session conversion rate and ordered funnel 2012–2015).*
-
-![Grafana Analytics Operations & Logs](docs/images/grafana-operations.png)
-*Figure 5: Operations dashboard for the Airflow exporter and the live log stream from Loki via Alloy.*
-
-![Prometheus Targets](docs/images/prometheus-targets.png)
-*Figure 6: Prometheus target health, collecting real-time metrics from the StatsD exporter and Airflow.*
-
-![Prometheus Alerts](docs/images/prometheus-alerts.png)
-*Figure 7: Airflow alert rules; `AirflowSchedulerNotHeartbeating` is firing because Airflow was stopped on purpose during testing.*
-
-Re-capture these screenshots from the local platform with `cd tools/docs && npm install && npm run screenshots` (environment variables are listed at the top of [capture.cjs](tools/docs/capture.cjs)).
-
-## CI/CD and metadata
-
-CI: Black, SQLFluff, Python tests, dbt parse/compile/build on a clean PostgreSQL with the synthetic fixture. dbt Core has no general `dbt validate` command; these steps perform the validation.
-
-Auto CD runs after a successful CI push to main and checks out the exact SHA: download the production manifest into a dedicated state directory → `compile/build/test --select state:modified+ --state ... --defer` → generate the full manifest/catalog → upload immutable artifacts → slim dbt metadata ingestion → promote `production/latest.json` on success. `build` already includes tests; the separate `test` phase satisfies the required pipeline. `docs generate` reads the full catalog and may compile the full graph.
-
-Manual CD via Actions → CD → Run workflow: full build/test/docs and full dbt ingestion; run it first to bootstrap the baseline. A missing baseline makes slim CD fail. A full build does not reset SCD2 history and does not drop stale relations from earlier demos; handle cleanup with a reviewed migration.
-
-The GitHub `production` environment uses the secrets `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `S3_ENDPOINT_URL`, `S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `OPENMETADATA_HOST`, `OPENMETADATA_JWT`. The variable `OPENMETADATA_VERSION` must match the server exactly, `OPENMETADATA_SERVICE` defaults to supabase, and `AWS_DEFAULT_REGION` must match the Storage settings. MSSQL credentials belong to the Airflow runtime and are not needed for dbt deployment. CI never touches the real source.
-
-The scheduled DAG does a full build to pick up data changes; slim CD detects code changes and does not replace the scheduled refresh. dbt state lives outside target; defer uses upstream production for sandboxes. CD concurrency only locks CD; avoid CD and the DAG writing to the same warehouse at the same time. A PostgreSQL transaction does not span the whole dbt graph, so a failed CD may already have changed some relations even though the manifest was not promoted.
-
-CD ingests into OpenMetadata in three steps ([scripts/metadata_ingest.py](scripts/metadata_ingest.py)), after uploading artifacts and before promoting the manifest:
-
-1. **Governance bootstrap** ([scripts/openmetadata_bootstrap.py](scripts/openmetadata_bootstrap.py)): idempotently creates or updates the `analytics-engineering` team, 9 domains, the `WebAnalytics` glossary, the `Sensitivity` classification and the Grafana dashboard `grafana.web-analytics`. dbt ingestion only *links* to these entities; it never creates them.
-2. **PostgreSQL metadata**: the `landing_web_analytics` and `<DBT_SCHEMA>_(bronze|silver|gold|platinum|history)` schemas, with tables, views, DDL and comments; tables that no longer exist are marked deleted. Always runs in full so new tables exist in the catalog before dbt.
-3. **dbt**: table and column descriptions, owners, domains, tiers, glossary terms, `Sensitivity.Confidential` tags on `user_id`, lineage landing → bronze → silver → gold → platinum → dashboard (via the exposure), raw and compiled SQL, and dbt test results. Slim mode ingests only the models in `state:modified+`.
-
-The declarations live in dbt: `meta.owner` and `meta.openmetadata.{domain, tier}` on models and sources, `meta.openmetadata.{glossary, tags}` on columns. [test_metadata_ingest.py](tests/test_metadata_ingest.py) checks that every referenced name is created by the bootstrap, and the `openmetadata-config` CI job validates the workflows with the pinned SDK. Verified end-to-end against a local OpenMetadata 2.0.7: 38/38 tables have an owner, domain, tier and description, with 0 warnings ([details](docs/validation.md#openmetadata-ingestion)). Optional secrets `OPENMETADATA_PGUSER`/`OPENMETADATA_PGPASSWORD` set a read-only catalog user (defaults to `PG*`); the `GRAFANA_URL` variable sets the dashboard link. [DAMA governance and setup](docs/governance.md).
-
-## Tests and SCD2
-
-Custom tests: unique mart grain, ordered funnel monotonicity, session conversion within [0,1], header/items reconciliation, finance reconciliation and non-overlapping SCD2. Net revenue and gross profit can be negative on refund-only days, so no non-negative test is applied to signed metrics.
-
-The 6 Platinum marts have model contracts (`contract.enforced` plus a `data_type` per column) because Grafana reads these tables directly. dbt unit tests check metric logic on fixed inputs: the funnel only counts steps taken in order, a refund-only day yields negative net revenue, and a session with two orders counts as one converted session. Source freshness uses `ingested_at` (and `published_at` for `ingestion_runs`): warn after 36 hours, error after 72 hours; CI runs `dbt source freshness`. The `grafana_web_analytics` exposure declares which marts the dashboard depends on.
-
-![dbt Finance Model & Contracts](docs/images/dbt-finance-model.png)
-*Figure 8: The `mart_finance_daily` model, its reconciliation test and SQL contract.*
-
-`products_history` uses a dbt check snapshot on product_name because the source has no updated_at. `dim_product` holds the current product; `dim_product_history` holds the observed SCD2 versions. Facts join on the stable product_id; history observed today is not attributed to sales from 2012. The `scd2_key`/`scd2_current` macros support key generation and current-snapshot selection.
-
-Dependencies are pinned as a reproducible baseline; review security updates before production. The real Supabase warehouse/Storage and OpenMetadata deployments count as done only after credentials are in place and end-to-end verification has passed.
-
-## Validation results and capacity
-
-A full extract of 1,735,068 real source rows was completed, and 30 models, 1 snapshot and 177 dbt tests built successfully on a local PostgreSQL. [Details of results and limitations](docs/validation.md). The database measured about 985 MB, exceeding the [500 MB quota of Supabase Free](https://supabase.com/docs/guides/platform/billing-on-supabase); do not load the full dataset with the current materializations into the Free tier until storage is addressed.
-
-![Validation Evidence Report](docs/images/validation-report.png)
-*Figure 9: Comprehensive validation evidence report — full extraction of 1,735,068 rows, 208/208 nodes PASS (30 models, 1 snapshot, 177 data tests), finance reconciled 100%.*
+License: [LICENSE](LICENSE).
