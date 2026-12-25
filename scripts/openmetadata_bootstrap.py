@@ -64,8 +64,28 @@ CLASSIFICATION = {
 DASHBOARD_SERVICE = {"name": "grafana", "serviceType": "Grafana"}
 DASHBOARDS = {
     "web-analytics": (
-        "Web Analytics",
-        "Revenue and refunds, session conversion rate and ordered funnel.",
+        "Executive Overview",
+        "Headline revenue, traffic, conversion, AOV and refund rate with a monthly scorecard.",
+    ),
+    "marketing-acquisition": (
+        "Marketing & Acquisition",
+        "Sessions, conversion and revenue per session by UTM source, campaign, channel group and device.",
+    ),
+    "engagement-funnel": (
+        "Engagement & Funnel",
+        "Ordered checkout funnel, landing page bounce and conversion, pages per session.",
+    ),
+    "product-performance": (
+        "Product Performance",
+        "Units, net revenue, margin, refund rate and cross-sell by product.",
+    ),
+    "customer-cohorts": (
+        "Customer & Cohorts",
+        "Retention and cumulative LTV by first-order cohort, new vs returning sessions.",
+    ),
+    "finance-pnl": (
+        "Finance & P&L",
+        "Gross revenue, COGS, refunds and margin, with a 28-day anomaly band on net revenue.",
     ),
 }
 
