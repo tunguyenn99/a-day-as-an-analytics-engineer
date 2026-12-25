@@ -1,0 +1,860 @@
+{
+  "uid": "marketing-acquisition",
+  "title": "Marketing & Acquisition",
+  "description": "Traffic sources, channel mix, conversion and revenue per session by UTM source/campaign and device.",
+  "tags": [
+    "business",
+    "marketing"
+  ],
+  "schemaVersion": 40,
+  "editable": true,
+  "graphTooltip": 1,
+  "time": {
+    "from": "2012-03-19T00:00:00Z",
+    "to": "2015-03-20T00:00:00Z"
+  },
+  "timepicker": {},
+  "templating": {
+    "list": [
+      {
+        "name": "schema",
+        "label": "dbt schema",
+        "type": "constant",
+        "query": "analytics",
+        "hide": 2
+      },
+      {
+        "name": "grain",
+        "label": "Grain",
+        "type": "custom",
+        "query": "day,week,month,quarter",
+        "current": {
+          "text": "month",
+          "value": "month"
+        },
+        "options": [
+          {
+            "text": "day",
+            "value": "day",
+            "selected": false
+          },
+          {
+            "text": "week",
+            "value": "week",
+            "selected": false
+          },
+          {
+            "text": "month",
+            "value": "month",
+            "selected": true
+          },
+          {
+            "text": "quarter",
+            "value": "quarter",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "channel",
+        "label": "Channel",
+        "type": "query",
+        "datasource": {
+          "type": "postgres",
+          "uid": "warehouse"
+        },
+        "query": "select distinct coalesce(nullif(utm_source, ''), '(none)') || ' / ' || coalesce(nullif(utm_campaign, ''), '(none)') from ${schema}_gold.dim_channel",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1
+      },
+      {
+        "name": "device",
+        "label": "Device",
+        "type": "query",
+        "datasource": {
+          "type": "postgres",
+          "uid": "warehouse"
+        },
+        "query": "select device_type from ${schema}_gold.dim_device",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Sessions",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "warehouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "select sum(m.sessions) from ${schema}_platinum.mart_marketing_daily m join ${schema}_gold.dim_channel c using (channel_key) join ${schema}_gold.dim_device d using (device_key) where $__timeFilter(m.session_date) and coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') in ($channel) and d.device_type in ($device)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Orders",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "warehouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "select sum(m.orders) from ${schema}_platinum.mart_marketing_daily m join ${schema}_gold.dim_channel c using (channel_key) join ${schema}_gold.dim_device d using (device_key) where $__timeFilter(m.session_date) and coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') in ($channel) and d.device_type in ($device)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Conversion rate",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "warehouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "select sum(m.converted_sessions)::numeric / nullif(sum(m.sessions), 0) from ${schema}_platinum.mart_marketing_daily m join ${schema}_gold.dim_channel c using (channel_key) join ${schema}_gold.dim_device d using (device_key) where $__timeFilter(m.session_date) and coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') in ($channel) and d.device_type in ($device)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.05
+              },
+              {
+                "color": "green",
+                "value": 0.07
+              }
+            ]
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Revenue per session",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "warehouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "select sum(m.gross_revenue_usd) / nullif(sum(m.sessions), 0) from ${schema}_platinum.mart_marketing_daily m join ${schema}_gold.dim_channel c using (channel_key) join ${schema}_gold.dim_device d using (device_key) where $__timeFilter(m.session_date) and coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') in ($channel) and d.device_type in ($device)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Sessions by channel",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "warehouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "select date_trunc('$grain', m.session_date)::timestamp as time, coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') as metric, sum(m.sessions) as value from ${schema}_platinum.mart_marketing_daily m join ${schema}_gold.dim_channel c using (channel_key) join ${schema}_gold.dim_device d using (device_key) where $__timeFilter(m.session_date) and coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') in ($channel) and d.device_type in ($device) group by 1, 2 order by 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 35,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "pointSize": 6,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal"
+            },
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 9
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Conversion rate by channel",
+      "description": "Buckets with fewer than 30 sessions are hidden to avoid noisy spikes.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "warehouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "select date_trunc('$grain', m.session_date)::timestamp as time, coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') as metric, sum(m.converted_sessions)::numeric / nullif(sum(m.sessions), 0) as value from ${schema}_platinum.mart_marketing_daily m join ${schema}_gold.dim_channel c using (channel_key) join ${schema}_gold.dim_device d using (device_key) where $__timeFilter(m.session_date) and coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') in ($channel) and d.device_type in ($device) group by 1, 2 having sum(m.sessions) >= 30 order by 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "pointSize": 6,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none"
+            },
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Channel mix (share of sessions)",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "warehouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "select date_trunc('$grain', m.session_date)::timestamp as time, c.channel_group as metric, sum(m.sessions) as value from ${schema}_platinum.mart_marketing_daily m join ${schema}_gold.dim_channel c using (channel_key) join ${schema}_gold.dim_device d using (device_key) where $__timeFilter(m.session_date) and coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') in ($channel) and d.device_type in ($device) group by 1, 2 order by 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 35,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "pointSize": 6,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "percent"
+            },
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "type": "table",
+      "title": "Channel performance",
+      "description": "",
+      "datasource": {
+        "type": "postgres",
+        "uid": "warehouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "select coalesce(nullif(c.utm_source, ''), '(none)') as \"Source\", coalesce(nullif(c.utm_campaign, ''), '(none)') as \"Campaign\", c.channel_group as \"Group\", sum(m.sessions) as \"Sessions\", sum(m.sessions)::numeric / sum(sum(m.sessions)) over () as \"Share\", sum(m.orders) as \"Orders\", sum(m.converted_sessions)::numeric / nullif(sum(m.sessions), 0) as \"CVR\", sum(m.gross_revenue_usd) as \"Revenue\", sum(m.gross_revenue_usd) / nullif(sum(m.sessions), 0) as \"Rev / session\" from ${schema}_platinum.mart_marketing_daily m join ${schema}_gold.dim_channel c using (channel_key) join ${schema}_gold.dim_device d using (device_key) where $__timeFilter(m.session_date) and coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') in ($channel) and d.device_type in ($device) group by 1, 2, 3 order by \"Sessions\" desc"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Share"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CVR"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Revenue"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Rev / session"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CVR"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "gradient"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "yellow",
+                      "value": 0.05
+                    },
+                    {
+                      "color": "green",
+                      "value": 0.07
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Share"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlYlRd"
+                }
+              },
+              {
+                "id": "max",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 10
+      }
+    },
+    {
+      "type": "barchart",
+      "title": "Desktop vs mobile",
+      "description": "Mobile converts at roughly half the desktop rate, which is why paid search bids by device.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "warehouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "select d.device_type as \"Device\", sum(m.converted_sessions)::numeric / nullif(sum(m.sessions), 0) as \"Conversion rate\", sum(m.gross_revenue_usd) / nullif(sum(m.sessions), 0) as \"Revenue per session\" from ${schema}_platinum.mart_marketing_daily m join ${schema}_gold.dim_channel c using (channel_key) join ${schema}_gold.dim_device d using (device_key) where $__timeFilter(m.session_date) and coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') in ($channel) and d.device_type in ($device) group by 1 order by 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 80,
+            "gradientMode": "hue",
+            "lineWidth": 1
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Conversion rate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Revenue per session"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "vertical",
+        "stacking": "none",
+        "showValue": "auto",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "xTickLabelRotation": 0,
+        "xField": null,
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 8,
+        "h": 9
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Brand vs nonbrand paid search sessions",
+      "description": "Brand search grows when the store becomes known; nonbrand is bought traffic.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "warehouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "select date_trunc('$grain', m.session_date)::timestamp as time, initcap(c.utm_campaign) as metric, sum(m.sessions) as value from ${schema}_platinum.mart_marketing_daily m join ${schema}_gold.dim_channel c using (channel_key) join ${schema}_gold.dim_device d using (device_key) where $__timeFilter(m.session_date) and coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') in ($channel) and d.device_type in ($device) and c.utm_campaign in ('brand', 'nonbrand') group by 1, 2 order by 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 2,
+            "fillOpacity": 80,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "pointSize": 6,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal"
+            },
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 8,
+        "y": 32,
+        "w": 8,
+        "h": 9
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Direct and organic sessions",
+      "description": "Untagged referrals (organic search) and direct type-in traffic: sessions we do not pay for.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "warehouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "select date_trunc('$grain', m.session_date)::timestamp as time, c.channel_group as metric, sum(m.sessions) as value from ${schema}_platinum.mart_marketing_daily m join ${schema}_gold.dim_channel c using (channel_key) join ${schema}_gold.dim_device d using (device_key) where $__timeFilter(m.session_date) and coalesce(nullif(c.utm_source, ''), '(none)') || ' / ' || coalesce(nullif(c.utm_campaign, ''), '(none)') in ($channel) and d.device_type in ($device) and c.channel_group <> 'tagged_campaign' group by 1, 2 order by 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "pointSize": 6,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none"
+            },
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 11,
+      "gridPos": {
+        "x": 16,
+        "y": 32,
+        "w": 8,
+        "h": 8
+      }
+    }
+  ],
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "business"
+      ],
+      "asDropdown": true,
+      "title": "Business dashboards",
+      "includeVars": false,
+      "keepTime": true
+    }
+  ]
+}

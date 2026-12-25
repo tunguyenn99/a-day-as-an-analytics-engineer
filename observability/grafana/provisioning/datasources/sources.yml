@@ -19,3 +19,15 @@ datasources:
       postgresVersion: 1600
     secureJsonData:
       password: $PGPASSWORD
+  # Airflow metadata database, for the Pipeline Runs dashboard.
+  - name: Airflow
+    uid: airflow
+    type: postgres
+    url: $AIRFLOW_DB_HOST
+    user: $AIRFLOW_DB_USER
+    jsonData:
+      database: $AIRFLOW_DB_NAME
+      sslmode: disable
+      postgresVersion: 1600
+    secureJsonData:
+      password: $AIRFLOW_DB_PASSWORD

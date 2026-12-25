@@ -1,19 +1,91 @@
 version: 2
+# One exposure per business dashboard in observability/dashboards/business/
+# open_metadata_fqn links each one to the dashboard entity that
+# scripts/openmetadata_bootstrap.py registers, so lineage reaches the dashboard.
 exposures:
 - name: grafana_web_analytics
-  label: Grafana — Web Analytics
+  label: Grafana — Executive Overview
   type: dashboard
   maturity: medium
   url: http://localhost:3000/d/web-analytics
   meta:
-    # Dashboard registered by scripts/openmetadata_bootstrap.py.
     open_metadata_fqn: grafana.web-analytics
-  description: Revenue and refunds, session conversion rate and ordered funnel
-    (observability/dashboards/analytics.json). Queries read analytics_platinum
-    directly, so column renames in these marts break the dashboard.
+  description: "Headline revenue, traffic, conversion, AOV and refund rate with a monthly scorecard. Source: observability/dashboards/business/executive.json."
   depends_on:
   - ref('mart_finance_daily')
   - ref('mart_marketing_daily')
+  - ref('mart_product_daily')
+  owner:
+    name: analytics-engineering
+- name: grafana_marketing_acquisition
+  label: Grafana — Marketing & Acquisition
+  type: dashboard
+  maturity: medium
+  url: http://localhost:3000/d/marketing-acquisition
+  meta:
+    open_metadata_fqn: grafana.marketing-acquisition
+  description: "Sessions, conversion and revenue per session by UTM source, campaign, channel group and device. Source: observability/dashboards/business/marketing.json."
+  depends_on:
+  - ref('mart_marketing_daily')
+  - ref('dim_channel')
+  - ref('dim_device')
+  owner:
+    name: analytics-engineering
+- name: grafana_engagement_funnel
+  label: Grafana — Engagement & Funnel
+  type: dashboard
+  maturity: medium
+  url: http://localhost:3000/d/engagement-funnel
+  meta:
+    open_metadata_fqn: grafana.engagement-funnel
+  description: "Ordered checkout funnel, landing page bounce and conversion, pages per session. Source: observability/dashboards/business/engagement.json."
+  depends_on:
   - ref('mart_funnel_daily')
+  - ref('mart_landing_page_daily')
+  - ref('dim_page')
+  - ref('dim_device')
+  - ref('fct_pageviews')
+  owner:
+    name: analytics-engineering
+- name: grafana_product_performance
+  label: Grafana — Product Performance
+  type: dashboard
+  maturity: medium
+  url: http://localhost:3000/d/product-performance
+  meta:
+    open_metadata_fqn: grafana.product-performance
+  description: "Units, net revenue, margin, refund rate and cross-sell by product. Source: observability/dashboards/business/product.json."
+  depends_on:
+  - ref('mart_product_daily')
+  - ref('dim_product')
+  - ref('fct_orders')
+  owner:
+    name: analytics-engineering
+- name: grafana_customer_cohorts
+  label: Grafana — Customer & Cohorts
+  type: dashboard
+  maturity: medium
+  url: http://localhost:3000/d/customer-cohorts
+  meta:
+    open_metadata_fqn: grafana.customer-cohorts
+  description: "Retention and cumulative LTV by first-order cohort, new vs returning sessions. Source: observability/dashboards/business/customer.json."
+  depends_on:
+  - ref('mart_customer_cohorts')
+  - ref('dim_customer')
+  - ref('fct_sessions')
+  owner:
+    name: analytics-engineering
+- name: grafana_finance_pnl
+  label: Grafana — Finance & P&L
+  type: dashboard
+  maturity: medium
+  url: http://localhost:3000/d/finance-pnl
+  meta:
+    open_metadata_fqn: grafana.finance-pnl
+  description: "Gross revenue, COGS, refunds and margin, with a 28-day anomaly band on net revenue. Source: observability/dashboards/business/finance.json."
+  depends_on:
+  - ref('mart_finance_daily')
+  - ref('mart_product_daily')
+  - ref('dim_product')
   owner:
     name: analytics-engineering

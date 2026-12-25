@@ -32,6 +32,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: black --check ingestion pipeline scripts dags tests
+      - run: python -m scripts.build_dashboards --check
       - run: sqlfluff lint dbt/models dbt/tests
       - run: python -m unittest discover -s tests
       - run: python -m ingestion.web_analytics --fixture --no-archive
