@@ -31,7 +31,7 @@ jobs:
           python-version: '3.11'
           cache: pip
       - run: pip install -r requirements-dev.txt
-      - run: black --check ingestion scripts dags tests
+      - run: black --check ingestion pipeline scripts dags tests
       - run: sqlfluff lint dbt/models dbt/tests
       - run: python -m unittest discover -s tests
       - run: python -m ingestion.web_analytics --fixture --no-archive
@@ -40,6 +40,10 @@ jobs:
       - run: dbt compile --project-dir dbt --profiles-dir dbt
       - run: dbt build --project-dir dbt --profiles-dir dbt
       - run: dbt source freshness --project-dir dbt --profiles-dir dbt
+      # Same cross-model checks and coverage the Airflow DAGs run after each build.
+      - run: dbt docs generate --project-dir dbt --profiles-dir dbt
+      - run: python -m pipeline quality
+      - run: python -m pipeline coverage
   openmetadata-config:
     # Generated ingestion workflows must parse with the SDK CD will install.
     runs-on: ubuntu-latest

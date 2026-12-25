@@ -31,12 +31,10 @@ def failure_message(context: dict) -> str:
     return "\n".join(lines)
 
 
-def notify_failure(context: dict) -> None:
-    message = failure_message(context)
-    log.error(message)
-    webhook = os.getenv("ALERT_WEBHOOK_URL")
+def post_text(webhook: str | None, message: str) -> bool:
+    """POST {"text": message} to a chat webhook; never raises."""
     if not webhook:
-        return
+        return False
     request = urllib.request.Request(
         webhook,
         data=json.dumps({"text": message}).encode(),
@@ -45,6 +43,13 @@ def notify_failure(context: dict) -> None:
     )
     try:
         with urllib.request.urlopen(request, timeout=10):
-            pass
+            return True
     except Exception:  # an alerting outage must not mask the task failure
-        log.exception("Failed to deliver failure alert")
+        log.exception("Failed to deliver webhook message")
+        return False
+
+
+def notify_failure(context: dict) -> None:
+    message = failure_message(context)
+    log.error(message)
+    post_text(os.getenv("ALERT_WEBHOOK_URL"), message)
