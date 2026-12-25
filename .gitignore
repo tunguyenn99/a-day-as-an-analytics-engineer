@@ -10,3 +10,4 @@ dbt/dbt_packages/
 dist/
 node_modules/
 dbt/.user.yml
+dbt/manifest/

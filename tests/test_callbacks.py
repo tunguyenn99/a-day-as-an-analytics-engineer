@@ -13,7 +13,7 @@ import callbacks  # noqa: E402
 
 def context(error="boom"):
     ti = SimpleNamespace(
-        dag_id="web_analytics_medallion",
+        dag_id="web_analytics_ingest",
         task_id="ingest_sources",
         try_number=3,
         log_url="http://airflow/log",
@@ -24,7 +24,7 @@ def context(error="boom"):
 class FailureCallbackTests(unittest.TestCase):
     def test_message_names_task_run_error_and_log(self):
         message = callbacks.failure_message(context())
-        self.assertIn("web_analytics_medallion.ingest_sources", message)
+        self.assertIn("web_analytics_ingest.ingest_sources", message)
         self.assertIn("scheduled__2026", message)
         self.assertIn("error: boom", message)
         self.assertIn("http://airflow/log", message)

@@ -27,10 +27,15 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: Airflow task instances failed in the last 30 minutes.
-      - alert: MedallionDagNoRecentSuccess
+      - alert: TransformDagNoRecentSuccess
         # Daily schedule: allow one missed run plus slack before alerting.
-        expr: increase(airflow_dagrun_duration_success_web_analytics_medallion_count[26h]) == 0
+        expr: increase(airflow_dagrun_duration_success_web_analytics_transform_count[26h]) == 0
         for: 30m
         labels: {severity: critical}
         annotations:
-          summary: web_analytics_medallion has not succeeded in 26 hours; marts are stale.
+          summary: web_analytics_transform has not succeeded in 26 hours; marts are stale.
+      - alert: DataQualityGateFailing
+        expr: increase(airflow_dagrun_duration_failed_web_analytics_data_quality_count[26h]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: A web_analytics_data_quality run failed; marts may disagree with facts or landing.

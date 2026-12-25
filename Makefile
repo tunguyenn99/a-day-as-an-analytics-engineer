@@ -3,9 +3,9 @@ install:
 	uv venv --python 3.11
 	uv pip install -r requirements-dev.txt
 format:
-	.venv/bin/black ingestion scripts dags tests
+	.venv/bin/black ingestion pipeline scripts dags tests
 validate:
-	.venv/bin/black --check ingestion scripts dags tests
+	.venv/bin/black --check ingestion pipeline scripts dags tests
 	.venv/bin/sqlfluff lint dbt/models dbt/tests
 	.venv/bin/python -m unittest discover -s tests
 	.venv/bin/dbt parse --project-dir dbt --profiles-dir dbt

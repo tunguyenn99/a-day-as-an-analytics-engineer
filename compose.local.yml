@@ -6,7 +6,7 @@ services:
     environment:
       PGHOST: warehouse
       PGPORT: '5432'
-      PGDATABASE: postgres
+      PGDATABASE: ${AIRFLOW_PGDATABASE:-postgres}
       PGUSER: postgres
       PGPASSWORD: local-only
       PGSSLMODE: disable
