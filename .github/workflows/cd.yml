@@ -46,13 +46,14 @@ jobs:
           python-version: '3.11'
       - run: pip install -r requirements.txt
       # Ingestion SDK must match the provisioned OpenMetadata server.
+      # pytz: imported by SDK 2.0.7.x but missing from its declared dependencies.
       - name: Install metadata connector in isolated environment
         env:
           OM_VERSION: ${{ vars.OPENMETADATA_VERSION }}
         run: |
           test -n "$OM_VERSION"
           python -m venv /tmp/metadata-venv
-          /tmp/metadata-venv/bin/pip install "openmetadata-ingestion[postgres,dbt]==$OM_VERSION"
+          /tmp/metadata-venv/bin/pip install "openmetadata-ingestion[postgres,dbt]==$OM_VERSION" pytz
       - name: Deploy
         env:
           MODE: ${{ github.event_name == 'workflow_dispatch' && 'full' || 'slim' }}
